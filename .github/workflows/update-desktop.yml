@@ -1,0 +1,73 @@
+name: Update Codex Desktop
+
+on:
+  schedule:
+    - cron: '27 1 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: update-codex-desktop
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check for a new Desktop version
+        id: desktop
+        run: |
+          old=$(nix eval --raw .#codex-desktop.version)
+          nix flake update codex-desktop-current
+          new=$(nix eval --raw .#codex-desktop.version)
+          [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if dpkg --compare-versions "$new" gt "$old"; then
+            echo "version=$new" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and test before publishing
+        if: steps.desktop.outputs.version
+        run: nix build --no-link --no-update-lock-file -L .#codex-desktop .#codex-computer-use
+      - name: Publish the lock update
+        if: steps.desktop.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.desktop.outputs.version }}
+        run: |
+          branch="update/desktop-$VERSION"
+          title="chore(desktop): 更新 Codex Desktop 至 $VERSION"
+          api="repos/$GITHUB_REPOSITORY"
+          if ! gh api "$api/git/ref/heads/$branch" --silent 2>/dev/null; then
+            gh api "$api/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" --silent
+          fi
+          head=$(gh api "$api/git/ref/heads/$branch" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            blob=$(gh api "$api/contents/flake.lock?ref=$GITHUB_SHA" --jq .sha)
+            gh api --method PUT "$api/contents/flake.lock" --silent \
+              -f branch="$branch" -f message="$title" -f sha="$blob" \
+              -f content="$(base64 -w0 flake.lock)"
+          fi
+          remote=$(gh api "$api/contents/flake.lock?ref=$branch" --jq .content | base64 -d | sha256sum)
+          [[ "$remote" == "$(sha256sum < flake.lock)" ]] || { echo "::error::Existing branch has a different lock file"; exit 1; }
+          echo "[$branch]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch)" >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh pr list --head "$branch" --state all --json number --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]; then
+            if ! output=$(gh pr create --base main --head "$branch" --title "$title" \
+              --body "仅更新 codex-desktop-current。桌面包及 MCP 包已通过构建，合并前请验证 niri 桌面交互。" 2>&1); then
+              if [[ "$output" == *"GitHub Actions is not permitted to create or approve pull requests"* ]]; then
+                echo "::notice::Branch ready. Open a pull request using the comparison link in the summary."
+                exit 0
+              fi
+              echo "$output" >&2
+              exit 1
+            fi
+            echo "$output" >> "$GITHUB_STEP_SUMMARY"
+          fi
