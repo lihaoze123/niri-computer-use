@@ -41,7 +41,7 @@ Desktop 会把 `codex-desktop-feature-helpers` 的二进制复制进应用目录
 `scripts/cache-desktop-helpers.py` 从两个 Desktop derivation 的直接构建输入中
 找到 helpers，显式构建并上传它们及其运行依赖，不上传整个构建闭包。
 `codex-desktop-legacy` 使用补丁对应的旧版上游；默认 `codex-desktop` 使用
-`codex-desktop-current` 输入锁定的新版应用（当前为 26.1007.21434），但保留
+`codex-desktop-current` 输入锁定的新版应用，但保留
 旧版上游构建的 Niri 后端和 JS 适配层，并加入浏览器状态 API 兼容修正。
 新版输入使用与旧版相同的 nixpkgs 和 flake-utils。升级应用只更新
 `codex-desktop-current`，不更新后端补丁依赖。CI 先缓存默认 Desktop 和两份
