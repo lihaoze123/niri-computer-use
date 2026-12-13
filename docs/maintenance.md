@@ -2,7 +2,12 @@
 
 ## 升级 Desktop 应用
 
-应用和 Niri 后端分别锁定。只升级应用时：
+应用和 niri 后端分别锁定。Update Codex Desktop 每周日北京时间 09:27 检查
+桌面版本，也可从 main 手动触发。仅当版本升高且桌面与 MCP 包构建成功时，
+工作流才会发布 `update/desktop-<版本>` 分支，并尝试创建 PR。若仓库禁止
+Actions 创建 PR，可通过运行摘要中的比较链接手动创建。工作流不会自动合并。
+
+手动更新应用时运行以下命令。
 
 ```bash
 nix flake update codex-desktop-current
